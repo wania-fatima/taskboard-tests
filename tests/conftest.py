@@ -3,6 +3,7 @@ import uuid
 
 import pytest
 from selenium import webdriver
+from selenium.common.exceptions import StaleElementReferenceException, WebDriverException
 from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
@@ -46,10 +47,27 @@ def wait(driver, timeout=10):
 
 
 def click_and_wait_reload(driver, element):
-    """Click an element that submits a form and wait for the new page."""
+    """Click an element that submits a form/link and wait for the new page.
+
+    The old page's <html> element becomes stale once the browser has navigated.
+    Newer Chrome versions may report a generic WebDriverException instead of
+    StaleElementReferenceException while the old document is being torn down,
+    so both are treated as "the old page is gone".
+    """
+    old_page = driver.find_element(By.TAG_NAME, "html")
     element.click()
-    wait(driver).until(EC.staleness_of(element))
-    wait(driver).until(lambda d: d.execute_script("return document.readyState") == "complete")
+
+    def old_page_gone(_):
+        try:
+            old_page.is_enabled()
+            return False
+        except (StaleElementReferenceException, WebDriverException):
+            return True
+
+    wait(driver).until(old_page_gone)
+    WebDriverWait(driver, 10, ignored_exceptions=(WebDriverException,)).until(
+        lambda d: d.execute_script("return document.readyState") == "complete"
+    )
 
 
 def open_home(driver, base_url):
